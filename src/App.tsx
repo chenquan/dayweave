@@ -1401,6 +1401,46 @@ export default function App() {
           todayDate: today,
           defaultDate: selectedDate,
         });
+        if (parsed.kind === "recurring" && parsed.recurrence) {
+          // D3/D2: recurring captures create a rule, never a task row; an
+          // explicit date prefix was dropped by the parser, so startsOn is today.
+          const input: RecurringRuleInput = {
+            title: parsed.title,
+            note: "",
+            tagId: parsed.tagId || "",
+            priority: parsed.priority,
+            frequency: parsed.recurrence.frequency,
+            interval: parsed.recurrence.interval,
+            weekdays: parsed.recurrence.weekdays,
+            monthDay: parsed.recurrence.monthDay,
+            mode: parsed.mode === "timeline" ? "timeline" : "flex",
+            startMin: parsed.hasExplicitTime ? parsed.startMin : null,
+            duration: parsed.duration,
+            startsOn: today,
+            endsOn: null,
+            active: true,
+            subtasks: [],
+          };
+          const created = await createRecurringRule(input);
+          setRecurringRules((prev) => [created, ...prev]);
+          showToast(
+            `已新建重复规则「${created.title}」`,
+            false,
+            undefined,
+            {
+              label: "撤销",
+              onClick: async () => {
+                try {
+                  await archiveRecurringRule(created.id);
+                  setRecurringRules((prev) => prev.filter((r) => r.id !== created.id));
+                } catch (undoError) {
+                  showToast(`撤销失败：${String(undoError)}`, true);
+                }
+              },
+            },
+          );
+          return true;
+        }
         const targetDate = parsed.targetDate ?? selectedDate;
         const created = await createTask({
           title: parsed.title,

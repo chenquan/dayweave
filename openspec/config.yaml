@@ -1,0 +1,9 @@
+# OpenSpec 项目配置（含每次请求都会注入的 planning context）
+context: |
+  今序 · Dayweave 是本地优先的 Windows 任务排程桌面应用（Tauri v2 · React 18 · TypeScript · Rust · SQLite，
+  dayweave.sqlite3 Schema v4 为唯一事实来源）。
+  产品定位与能力边界见 PRODUCT.md；领域术语见 CONTEXT.md；设计规范见 DESIGN.md。
+  核心心智是「智能快录」：一句话解析日期、时段、时长、优先级、标签，直接落到三态调度（pool / flex / timeline）。
+  重复规则独立于普通任务存储（recurring_rules + 按日发生快照），支持 daily / weekdays / weekly / monthly /
+  yearly 及自定义间隔；重复规则调整不得破坏历史发生记录。
+  所有正式变更必须经 Rust 事务校验落库，失败可感知、可恢复。

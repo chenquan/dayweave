@@ -1,4 +1,10 @@
-import type { NoteGroup, Priority, ScheduleMode, Tag } from "../types/dayweave.ts";
+import type {
+  NoteGroup,
+  Priority,
+  RecurrenceFrequency,
+  ScheduleMode,
+  Tag,
+} from "../types/dayweave.ts";
 import { getParentTag, orderTagsHierarchically } from "./tags.ts";
 
 export type QuickCaptureMode = "task" | "note";
@@ -10,6 +16,13 @@ export interface QuickCaptureOptions {
   todayDate?: string;
   /** Fallback date (YYYY-MM-DD) when no explicit date token is entered. */
   defaultDate?: string;
+}
+
+export interface ParsedRecurrence {
+  frequency: RecurrenceFrequency;
+  interval: number;
+  weekdays: number[];
+  monthDay: number | null;
 }
 
 export interface ParsedQuickCapture {
@@ -25,6 +38,10 @@ export interface ParsedQuickCapture {
   hasExplicitTime: boolean;
   hasExplicitDuration: boolean;
   isFlex: boolean;
+  /** "recurring" when a frequency directive was parsed; otherwise "task". */
+  kind: "task" | "recurring";
+  /** Parsed frequency directive when kind === "recurring"; otherwise null. */
+  recurrence: ParsedRecurrence | null;
 }
 
 export interface ParsedQuickNoteCapture {
@@ -109,7 +126,7 @@ const TAG_COLOR_CSS_MAP: Record<string, string> = {
   rose: "var(--w-tag-rose, #F43F5E)",
 };
 
-export type QuickDirectiveKind = "time" | "duration" | "priority" | "flex" | "tag";
+export type QuickDirectiveKind = "time" | "duration" | "priority" | "flex" | "tag" | "recurrence";
 
 const WEEKDAY_TOKEN_RE = /^(本|这|下下|下)?(?:周|星期|礼拜)([一二三四五六日天1-7])$/;
 const FULL_DATE_SEP_RE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/;
@@ -137,6 +154,18 @@ const PRIORITY_P1_RE = new RegExp(`^(?:${HASH_PREFIX}?(?:P1|高优|紧急|重要
 const PRIORITY_P2_RE = new RegExp(`^(?:${HASH_PREFIX}?(?:P2|中优))$`, "i");
 const PRIORITY_CLEAR_RE = new RegExp(`^(?:${HASH_PREFIX}?(?:P3|低优))$`, "i");
 const FLEX_SINGLE_RE = new RegExp(`^(?:${HASH_PREFIX}?(?:全天|不限时))$`);
+
+// Recurrence directives map onto the existing RecurrenceFrequency model
+// (daily / weekdays / weekly / monthly / yearly + custom interval).
+const RECUR_NUM = `(\\d+|${CN_NUM_CHARS}{1,3})`;
+const RECUR_DAILY_RE = new RegExp(`^每(?:天|日)$`);
+const RECUR_EVERY_N_DAYS_RE = new RegExp(`^每${RECUR_NUM}天$`);
+const RECUR_WEEKDAYS_RE = /^工作日$/;
+const RECUR_WEEKLY_DAY_RE = new RegExp(`^每周([一二三四五六日天1-7])$`);
+const RECUR_EVERY_N_WEEKS_RE = new RegExp(`^每${RECUR_NUM}周$`);
+const RECUR_MONTHLY_DAY_RE = new RegExp(`^每月(${RECUR_NUM})[号日]$`);
+const RECUR_EVERY_N_MONTHS_RE = new RegExp(`^每${RECUR_NUM}个月$`);
+const RECUR_EVERY_N_YEARS_RE = new RegExp(`^每${RECUR_NUM}年$`);
 
 function normalizeWhitespace(text: string): string {
   return text.replace(/\s{2,}/g, " ").trim();
@@ -324,6 +353,67 @@ function parseSingleDurationMinutes(tok: string): number | null {
   return null;
 }
 
+/**
+ * Parse a standalone recurrence directive token (D1 mapping in the OpenSpec
+ * design). Bare `周X` stays a date directive; bare `每周` is intentionally
+ * NOT a directive (weekly needs an explicit weekday; 宁缺勿错).
+ */
+function parseSingleRecurrenceToken(tok: string): ParsedRecurrence | null {
+  const weekdayChar = (raw: string): number => WEEKDAY_CHAR_MAP[raw] ?? null;
+
+  if (RECUR_DAILY_RE.test(tok)) {
+    return { frequency: "daily", interval: 1, weekdays: [], monthDay: null };
+  }
+
+  const nDays = RECUR_EVERY_N_DAYS_RE.exec(tok);
+  if (nDays) {
+    const n = parseCnInteger(nDays[1]);
+    if (n === null || n < 1 || n > 99) return null;
+    return { frequency: "daily", interval: n, weekdays: [], monthDay: null };
+  }
+
+  if (RECUR_WEEKDAYS_RE.test(tok)) {
+    return { frequency: "weekdays", interval: 1, weekdays: [], monthDay: null };
+  }
+
+  const weeklyDay = RECUR_WEEKLY_DAY_RE.exec(tok);
+  if (weeklyDay) {
+    const dow = weekdayChar(weeklyDay[1]);
+    if (!dow) return null;
+    return { frequency: "weekly", interval: 1, weekdays: [dow], monthDay: null };
+  }
+
+  const nWeeks = RECUR_EVERY_N_WEEKS_RE.exec(tok);
+  if (nWeeks) {
+    const n = parseCnInteger(nWeeks[1]);
+    if (n === null || n < 1 || n > 99) return null;
+    return { frequency: "weekly", interval: n, weekdays: [], monthDay: null };
+  }
+
+  const monthlyDay = RECUR_MONTHLY_DAY_RE.exec(tok);
+  if (monthlyDay) {
+    const day = parseCnInteger(monthlyDay[1]);
+    if (day === null || day < 1 || day > 31) return null;
+    return { frequency: "monthly", interval: 1, weekdays: [], monthDay: day };
+  }
+
+  const nMonths = RECUR_EVERY_N_MONTHS_RE.exec(tok);
+  if (nMonths) {
+    const n = parseCnInteger(nMonths[1]);
+    if (n === null || n < 1 || n > 99) return null;
+    return { frequency: "monthly", interval: n, weekdays: [], monthDay: null };
+  }
+
+  const nYears = RECUR_EVERY_N_YEARS_RE.exec(tok);
+  if (nYears) {
+    const n = parseCnInteger(nYears[1]);
+    if (n === null || n < 1 || n > 99) return null;
+    return { frequency: "yearly", interval: n, weekdays: [], monthDay: null };
+  }
+
+  return null;
+}
+
 function parseSinglePriorityToken(tok: string): { matched: true; priority: Priority } | { matched: false } {
   if (PRIORITY_P1_RE.test(tok)) return { matched: true, priority: "P1" };
   if (PRIORITY_P2_RE.test(tok)) return { matched: true, priority: "P2" };
@@ -505,6 +595,8 @@ export function getActiveQuickDirectives(
   isP2: boolean;
   isFlex: boolean;
   tagId: string;
+  recurrenceToken: string | null;
+  recurrence: ParsedRecurrence | null;
 } {
   const raw = rawText.trim();
   const { datePrefix, cleaned: withoutDate } = extractDateFromText(raw);
@@ -514,8 +606,18 @@ export function getActiveQuickDirectives(
   let durationToken: string | null = null;
   let priority: Priority = "";
   let isFlex = false;
+  let recurrenceToken: string | null = null;
+  let recurrence: ParsedRecurrence | null = null;
 
   for (const tok of splitTokens(withoutTag)) {
+    if (!recurrence) {
+      const maybeRecurrence = parseSingleRecurrenceToken(tok);
+      if (maybeRecurrence) {
+        recurrenceToken = tok;
+        recurrence = maybeRecurrence;
+        continue;
+      }
+    }
     if (!timeToken) {
       const parsedTime = parseSingleTimeToken(tok);
       if (parsedTime) {
@@ -550,6 +652,8 @@ export function getActiveQuickDirectives(
     isP2: priority === "P2",
     isFlex,
     tagId,
+    recurrenceToken,
+    recurrence,
   };
 }
 
@@ -561,6 +665,22 @@ export function toggleQuickDirective(
 ): string {
   const cleanToken = token.trim();
   const base = stripTrailingTrigger(rawText, kind === "priority" || kind === "flex" || kind === "tag").trim();
+
+  if (kind === "recurrence") {
+    // A capture carries at most one recurrence directive; clicking the active
+    // chip removes it, clicking another replaces it.
+    const tokens = splitTokens(base);
+    let current: string | null = null;
+    const kept = tokens.filter((tok) => {
+      if (parseSingleRecurrenceToken(tok)) {
+        if (!current) current = tok;
+        return false;
+      }
+      return true;
+    });
+    if (current === cleanToken) return kept.join(" ");
+    return kept.length > 0 ? `${kept.join(" ")} ${cleanToken} ` : `${cleanToken} `;
+  }
 
   if (kind === "time") {
     const tokens = splitTokens(base);
@@ -703,6 +823,21 @@ export function parseQuickCapture(
   const { tagId, cleaned: withoutTag } = extractTagFromText(withoutDate, tags);
 
   const tokens = splitTokens(withoutTag);
+
+  // Recurrence directive (D1/D2): recurring wins over an explicit date prefix;
+  // the explicit date is dropped and never seeds startsOn.
+  let recurrenceToken: string | null = null;
+  let recurrence: ParsedRecurrence | null = null;
+  for (const tok of tokens) {
+    const maybeRecurrence = parseSingleRecurrenceToken(tok);
+    if (maybeRecurrence) {
+      recurrenceToken = tok;
+      recurrence = maybeRecurrence;
+      break;
+    }
+  }
+  const isRecurring = recurrence !== null;
+
   let parsedTime: ParsedTimeToken | null = null;
   let parsedDurationMins: number | null = null;
   let priority: Priority = "";
@@ -710,6 +845,7 @@ export function parseQuickCapture(
   const titleTokens: string[] = [];
 
   for (const tok of tokens) {
+    if (isRecurring && tok === recurrenceToken) continue;
     const maybeTime = parseSingleTimeToken(tok);
     if (maybeTime) {
       if (!parsedTime) parsedTime = maybeTime;
@@ -764,7 +900,16 @@ export function parseQuickCapture(
 
   let mode: ScheduleMode = "pool";
   let startMin = 17 * 60;
-  if (parsedTime) {
+  if (isRecurring) {
+    // Recurring rules have no pool state: a time makes the rule timeline,
+    // otherwise it lands as an all-day/flex rule.
+    mode = parsedTime ? "timeline" : "flex";
+    if (parsedTime) {
+      startMin = Math.min(24 * 60 - 15, parsedTime.hour * 60 + Math.round(parsedTime.minute / snapStep) * snapStep);
+    } else {
+      startMin = 0;
+    }
+  } else if (parsedTime) {
     mode = "timeline";
     startMin = Math.min(24 * 60 - 15, parsedTime.hour * 60 + Math.round(parsedTime.minute / snapStep) * snapStep);
   } else if (datePrefix || isFlex || (isAllDayDefault && parsedDurationMins === null)) {
@@ -779,11 +924,13 @@ export function parseQuickCapture(
     duration,
     priority,
     tagId,
-    datePrefix,
-    targetDate,
+    datePrefix: isRecurring ? null : datePrefix,
+    targetDate: isRecurring ? null : targetDate,
     hasExplicitTime: Boolean(parsedTime),
     hasExplicitDuration: parsedDurationMins !== null,
     isFlex,
+    kind: isRecurring ? "recurring" : "task",
+    recurrence,
   };
 }
 

@@ -509,6 +509,10 @@ export function TopQuickCapture({
                   {["今天", "明天", "后天", "下周一"].map((t) => chip("date", t, active.datePrefix === t))}
                 </div>
                 <div className="dw-quick-hint-row">
+                  <span>重复</span>
+                  {["每天", "工作日", "每周三", "每月1号"].map((t) => chip("recurrence", t, active.recurrenceToken === t))}
+                </div>
+                <div className="dw-quick-hint-row">
                   <span>属性</span>
                   {chip("priority", "高优", active.isP1)}
                   {chip("priority", "中优", active.isP2)}

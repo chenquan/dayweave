@@ -167,6 +167,8 @@ test("quick-capture directive toggles replace sibling chips, toggle off active c
     isP2: false,
     isFlex: false,
     tagId: "work",
+    recurrenceToken: null,
+    recurrence: null,
   });
 });
 
