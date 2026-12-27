@@ -20,6 +20,7 @@ import { PomodoroTitleBarWidget } from "./components/PomodoroTitleBarWidget";
 import { FocusProvider } from "./components/FocusHistory";
 import { usePomodoro, usePomodoroActions, type FocusTarget } from "./components/FloatingPomodoro";
 import { TooltipHost } from "./components/TooltipHost";
+import { CommandPalette } from "./components/CommandPalette";
 import { TrashView } from "./components/TrashView";
 import { useSubtaskPointerDrag } from "./components/useTimelineSubtaskDrop";
 import { WorkbenchLeftPanel } from "./components/WorkbenchLeftPanel";
@@ -320,6 +321,7 @@ export default function App() {
   const [justWovenTaskId, setJustWovenTaskId] = useState<string | null>(null);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [modalDraft, setModalDraft] = useState<Draft | null>(null);
   const [modalSeed, setModalSeed] = useState<CreateTaskSeed | null>(null);
   const [poolDrag, setPoolDrag] = useState<PoolPointerDrag | null>(null);
@@ -628,6 +630,41 @@ export default function App() {
     [selectedTaskId, isInspectorDirty, applyInspectorLeave, navigate],
   );
 
+  const handlePaletteJumpTask = useCallback(
+    (task: Task) => {
+      const targetDate = task.mode === "timeline" ? task.date : task.dateStart || selectedDate;
+      setMonthEntryDate(null);
+      navigate({ activeModule: "workbench", calendarView: "day", selectedDate: targetDate || selectedDate });
+      flashWovenTask(task.id);
+    },
+    [navigate, flashWovenTask, selectedDate],
+  );
+
+  const handlePaletteJumpNote = useCallback(
+    (note: Note) => {
+      setSelectedTaskId(null);
+      setDraftsOpen(false);
+      setRevealNoteId(note.id);
+      navigate({ activeModule: "notes" });
+    },
+    [navigate],
+  );
+
+  const handlePaletteJumpRule = useCallback(
+    (rule: RecurringRule) => {
+      setFocusRuleId(rule.id);
+      navigate({ activeModule: "recurring" });
+    },
+    [navigate],
+  );
+
+  const handlePaletteJumpSettings = useCallback(
+    (_sectionId: string) => {
+      navigate({ activeModule: "settings" });
+    },
+    [navigate],
+  );
+
   // Global keyboard shortcuts (configurable New Task shortcut, Ctrl+Z undo, Escape)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -639,6 +676,10 @@ export default function App() {
         setDraftsOpen(false);
         setModalDraft(null);
         setCreateModalOpen(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (e.repeat || createModalOpen) return;
+        setPaletteOpen((v) => !v);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
         const tag = (document.activeElement as HTMLElement | null)?.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA" || !toast?.undo) return;
@@ -3083,6 +3124,19 @@ export default function App() {
           </div>
         );
       })()}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        tasks={tasks}
+        notes={notes}
+        rules={recurringRules}
+        todayDate={clock.date}
+        onJumpTask={handlePaletteJumpTask}
+        onJumpNote={handlePaletteJumpNote}
+        onJumpRule={handlePaletteJumpRule}
+        onJumpSettings={handlePaletteJumpSettings}
+      />
 
       {/* WHITE-CARD UNDO TOAST */}
       {toast && (
