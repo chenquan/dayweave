@@ -1416,10 +1416,10 @@ export default function App() {
             mode: parsed.mode === "timeline" ? "timeline" : "flex",
             startMin: parsed.hasExplicitTime ? parsed.startMin : null,
             duration: parsed.duration,
-            startsOn: today,
-            endsOn: null,
+            startsOn: parsed.recurrence.startsOn ?? today,
+            endsOn: parsed.recurrence.endsOn,
             active: true,
-            subtasks: [],
+            subtasks: parsed.recurrence.subtasks.map((text) => ({ text })),
           };
           const created = await createRecurringRule(input);
           setRecurringRules((prev) => [created, ...prev]);

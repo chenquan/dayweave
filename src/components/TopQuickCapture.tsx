@@ -104,7 +104,7 @@ export function TopQuickCapture({
     [task, tags, defaultDuration, snapStep, today, selectedDate],
   );
   const suggestedTime = fmtMinutes(Math.min(24 * 60 - snapStep, snapMinutes(nowMinutes, snapStep)));
-  const active = getActiveQuickDirectives(task, tags);
+  const active = getActiveQuickDirectives(task, tags, { todayDate: today });
   const time =
     preview.mode === "timeline"
       ? fmtMinutes(preview.startMin) + "–" + fmtMinutes(Math.min(preview.startMin + preview.duration, 1440))
@@ -319,7 +319,7 @@ export function TopQuickCapture({
     focus(start.length + prefix.length + s.length);
   }
   function directive(kind: QuickDirectiveKind | "date", token: string) {
-    const next = kind === "date" ? toggleQuickDatePrefix(task, token) : toggleQuickDirective(task, kind, token, tags);
+    const next = kind === "date" ? toggleQuickDatePrefix(task, token) : toggleQuickDirective(task, kind, token, tags, { todayDate: today });
     setTask(next);
     focus(next.length);
     dismiss(true);
@@ -511,6 +511,10 @@ export function TopQuickCapture({
                 <div className="dw-quick-hint-row">
                   <span>重复</span>
                   {["每天", "工作日", "每周三", "每月1号"].map((t) => chip("recurrence", t, active.recurrenceToken === t))}
+                </div>
+                <div className="dw-quick-hint-row">
+                  <span>期间</span>
+                  {["到月底", "到年底"].map((t) => chip("recurrenceEnd", t, active.endsOnToken === t))}
                 </div>
                 <div className="dw-quick-hint-row">
                   <span>属性</span>

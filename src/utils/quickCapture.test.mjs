@@ -287,7 +287,7 @@ test("getActiveQuickDirectives and toggleQuickDirective stay consistent with Chi
 test("parseQuickCapture maps recurrence directives per the D1 table", () => {
   const daily = parseQuickCapture("每天 健身 30分钟 #工作", TAGS, 0, 15, OPTS);
   assert.equal(daily.kind, "recurring");
-  assert.deepEqual(daily.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null });
+  assert.deepEqual(daily.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
   assert.equal(daily.title, "健身");
   // No time given: duration alone must not implicitly infer timeline (design D4).
   assert.equal(daily.mode, "flex");
@@ -295,46 +295,47 @@ test("parseQuickCapture maps recurrence directives per the D1 table", () => {
   assert.equal(daily.tagId, "work");
 
   const dailyAlt = parseQuickCapture("每日 拉伸", TAGS, 0, 15, OPTS);
-  assert.deepEqual(dailyAlt.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null });
+  assert.deepEqual(dailyAlt.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const every3Days = parseQuickCapture("每三天 检查备份", TAGS, 0, 15, OPTS);
-  assert.deepEqual(every3Days.recurrence, { frequency: "daily", interval: 3, weekdays: [], monthDay: null });
+  assert.deepEqual(every3Days.recurrence, { frequency: "daily", interval: 3, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const every2Days = parseQuickCapture("每2天 检查备份", TAGS, 0, 15, OPTS);
-  assert.deepEqual(every2Days.recurrence, { frequency: "daily", interval: 2, weekdays: [], monthDay: null });
+  assert.deepEqual(every2Days.recurrence, { frequency: "daily", interval: 2, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const weekdays = parseQuickCapture("工作日 写日志", TAGS, 0, 15, OPTS);
-  assert.deepEqual(weekdays.recurrence, { frequency: "weekdays", interval: 1, weekdays: [], monthDay: null });
+  assert.deepEqual(weekdays.recurrence, { frequency: "weekdays", interval: 1, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const weeklyWednesday = parseQuickCapture("每周三 复盘", TAGS, 0, 15, OPTS);
-  assert.deepEqual(weeklyWednesday.recurrence, { frequency: "weekly", interval: 1, weekdays: [3], monthDay: null });
+  assert.deepEqual(weeklyWednesday.recurrence, { frequency: "weekly", interval: 1, weekdays: [3], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const weeklySunday = parseQuickCapture("每周天 回家", TAGS, 0, 15, OPTS);
-  assert.deepEqual(weeklySunday.recurrence, { frequency: "weekly", interval: 1, weekdays: [7], monthDay: null });
+  assert.deepEqual(weeklySunday.recurrence, { frequency: "weekly", interval: 1, weekdays: [7], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const every2Weeks = parseQuickCapture("每两周 同步", TAGS, 0, 15, OPTS);
-  assert.deepEqual(every2Weeks.recurrence, { frequency: "weekly", interval: 2, weekdays: [], monthDay: null });
+  assert.deepEqual(every2Weeks.recurrence, { frequency: "weekly", interval: 2, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const monthlyDay = parseQuickCapture("每月15号 交房租", TAGS, 0, 15, OPTS);
-  assert.deepEqual(monthlyDay.recurrence, { frequency: "monthly", interval: 1, weekdays: [], monthDay: 15 });
+  assert.deepEqual(monthlyDay.recurrence, { frequency: "monthly", interval: 1, weekdays: [], monthDay: 15, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const monthlyCnDay = parseQuickCapture("每月一号 月度计划", TAGS, 0, 15, OPTS);
-  assert.deepEqual(monthlyCnDay.recurrence, { frequency: "monthly", interval: 1, weekdays: [], monthDay: 1 });
+  assert.deepEqual(monthlyCnDay.recurrence, { frequency: "monthly", interval: 1, weekdays: [], monthDay: 1, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const every2Months = parseQuickCapture("每两个月 体检", TAGS, 0, 15, OPTS);
-  assert.deepEqual(every2Months.recurrence, { frequency: "monthly", interval: 2, weekdays: [], monthDay: null });
+  assert.deepEqual(every2Months.recurrence, { frequency: "monthly", interval: 2, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 
   const every2Years = parseQuickCapture("每两年 更新护照", TAGS, 0, 15, OPTS);
-  assert.deepEqual(every2Years.recurrence, { frequency: "yearly", interval: 2, weekdays: [], monthDay: null });
+  assert.deepEqual(every2Years.recurrence, { frequency: "yearly", interval: 2, weekdays: [], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
 });
 
 test("parseQuickCapture recurrence wins over explicit date prefix (D2)", () => {
   const p = parseQuickCapture("明天 每天 例会", TAGS, 0, 15, OPTS);
   assert.equal(p.kind, "recurring");
-  assert.deepEqual(p.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null });
+  // D2 revised: the explicit date seeds startsOn instead of being dropped.
+  assert.deepEqual(p.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null, startsOn: "2026-12-24", endsOn: null, subtasks: [] });
   assert.equal(p.title, "例会");
-  assert.equal(p.datePrefix, null);
-  assert.equal(p.targetDate, null);
+  assert.equal(p.datePrefix, "明天");
+  assert.equal(p.targetDate, "2026-12-24");
 });
 
 test("parseQuickCapture keeps bare 周X as a date directive and bare 每周 unparsed", () => {
@@ -380,14 +381,15 @@ test("parseQuickCapture recurring time and flex combos", () => {
 
   const teamDay = parseQuickCapture("每周一 团队日 #全天", TAGS, 0, 15, OPTS);
   assert.equal(teamDay.kind, "recurring");
-  assert.deepEqual(teamDay.recurrence, { frequency: "weekly", interval: 1, weekdays: [1], monthDay: null });
+  assert.deepEqual(teamDay.recurrence, { frequency: "weekly", interval: 1, weekdays: [1], monthDay: null, startsOn: "2026-12-23", endsOn: null, subtasks: [] });
   assert.equal(teamDay.mode, "flex");
 });
 
 test("getActiveQuickDirectives exposes the active recurrence token", () => {
   const active = getActiveQuickDirectives("每天 站会 9:15 15分钟 #工作", TAGS);
   assert.equal(active.recurrenceToken, "每天");
-  assert.deepEqual(active.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null });
+  // Directive state reports the base token mapping; startsOn stays null without options.
+  assert.deepEqual(active.recurrence, { frequency: "daily", interval: 1, weekdays: [], monthDay: null, startsOn: null, endsOn: null, subtasks: [] });
 
   const plain = getActiveQuickDirectives("站会 9:15 15分钟 #工作", TAGS);
   assert.equal(plain.recurrenceToken, null);
@@ -404,4 +406,84 @@ test("toggleQuickDirective adds, replaces, and removes the recurrence chip", () 
 
   const removed = toggleQuickDirective(replaced, "recurrence", "每周三", TAGS);
   assert.equal(removed, "健身 30分钟");
+});
+
+test("parseQuickCapture recurrence start date from explicit date prefix (D2 revised)", () => {
+  const p = parseQuickCapture("下周一 每天 例会", TAGS, 0, 15, OPTS);
+  assert.equal(p.kind, "recurring");
+  assert.equal(p.recurrence.startsOn, "2026-12-28");
+  assert.equal(p.title, "例会");
+
+  const plain = parseQuickCapture("每天 例会", TAGS, 0, 15, OPTS);
+  assert.equal(plain.recurrence.startsOn, "2026-12-23");
+});
+
+test("parseQuickCapture consumes end-date directives into endsOn", () => {
+  const monthEnd = parseQuickCapture("每天 健身 到月底", TAGS, 0, 15, OPTS);
+  assert.equal(monthEnd.kind, "recurring");
+  assert.equal(monthEnd.recurrence.endsOn, "2026-12-31");
+  assert.equal(monthEnd.title, "健身");
+
+  const yearEnd = parseQuickCapture("工作日 写日志 到年底", TAGS, 0, 15, OPTS);
+  assert.equal(yearEnd.recurrence.endsOn, "2026-12-31");
+  assert.equal(yearEnd.title, "写日志");
+
+  const spaced = parseQuickCapture("每天 健身 到 1月15日", TAGS, 0, 15, OPTS);
+  assert.equal(spaced.recurrence.endsOn, "2027-01-15");
+  assert.equal(spaced.title, "健身");
+
+  const fullDate = parseQuickCapture("每天 值班 至2026-02-01", TAGS, 0, 15, OPTS);
+  assert.equal(fullDate.recurrence.endsOn, "2026-02-01");
+  assert.equal(fullDate.title, "值班");
+
+  const prose = parseQuickCapture("每天 到公司开会", TAGS, 0, 15, OPTS);
+  assert.equal(prose.recurrence.endsOn, null);
+  assert.equal(prose.title, "到公司开会");
+
+  const taskKind = parseQuickCapture("周五 回顾 到周五为止", TAGS, 0, 15, OPTS);
+  assert.equal(taskKind.kind, "task");
+  assert.equal(taskKind.title, "回顾 到周五为止");
+});
+
+test("parseQuickCapture consumes bracket subtask templates only for recurring", () => {
+  const standup = parseQuickCapture("每天 站会 [过日程,过行动项] 9:15", TAGS, 0, 15, OPTS);
+  assert.equal(standup.kind, "recurring");
+  assert.deepEqual(standup.recurrence.subtasks, ["过日程", "过行动项"]);
+  assert.equal(standup.title, "站会");
+  assert.equal(standup.startMin, 9 * 60 + 15);
+
+  const fullwidth = parseQuickCapture("每周三 复盘 ［看指标、写总结］", TAGS, 0, 15, OPTS);
+  assert.deepEqual(fullwidth.recurrence.subtasks, ["看指标", "写总结"]);
+  assert.equal(fullwidth.title, "复盘");
+
+  const notRecurring = parseQuickCapture("整理 [旧,新] 清单", TAGS, 0, 15, OPTS);
+  assert.equal(notRecurring.kind, "task");
+  assert.equal(notRecurring.recurrence, null);
+  assert.equal(notRecurring.title, "整理 [旧,新] 清单");
+});
+
+test("parseQuickCapture start + end + subtasks combo", () => {
+  const p = parseQuickCapture("下周一 每两天 巡检 [查备份,看日志] 到 1月15日", TAGS, 0, 15, OPTS);
+  assert.equal(p.kind, "recurring");
+  assert.deepEqual(p.recurrence.frequency, "daily");
+  assert.equal(p.recurrence.interval, 2);
+  assert.equal(p.recurrence.startsOn, "2026-12-28");
+  assert.equal(p.recurrence.endsOn, "2027-01-15");
+  assert.deepEqual(p.recurrence.subtasks, ["查备份", "看日志"]);
+  assert.equal(p.title, "巡检");
+});
+
+test("getActiveQuickDirectives and toggleQuickDirective expose end directives", () => {
+  const active = getActiveQuickDirectives("每天 健身 到月底", TAGS, OPTS);
+  assert.equal(active.endsOnToken, "到月底");
+  assert.equal(active.endsOn, "2026-12-31");
+
+  const plain = getActiveQuickDirectives("每天 健身", TAGS, OPTS);
+  assert.equal(plain.endsOnToken, null);
+  assert.equal(plain.endsOn, null);
+
+  const added = toggleQuickDirective("健身", "recurrenceEnd", "到月底", TAGS, OPTS);
+  assert.equal(added, "健身 到月底 ");
+  const removed = toggleQuickDirective(added, "recurrenceEnd", "到月底", TAGS, OPTS);
+  assert.equal(removed, "健身");
 });

@@ -23,6 +23,12 @@ export interface ParsedRecurrence {
   interval: number;
   weekdays: number[];
   monthDay: number | null;
+  /** Rule start date (YYYY-MM-DD): explicit date prefix when present, otherwise today. */
+  startsOn: string | null;
+  /** Rule end date (YYYY-MM-DD) from a 到/至 directive, or null. */
+  endsOn: string | null;
+  /** Subtask template texts from a bracket token, or empty. */
+  subtasks: string[];
 }
 
 export interface ParsedQuickCapture {
@@ -126,7 +132,7 @@ const TAG_COLOR_CSS_MAP: Record<string, string> = {
   rose: "var(--w-tag-rose, #F43F5E)",
 };
 
-export type QuickDirectiveKind = "time" | "duration" | "priority" | "flex" | "tag" | "recurrence";
+export type QuickDirectiveKind = "time" | "duration" | "priority" | "flex" | "tag" | "recurrence" | "recurrenceEnd";
 
 const WEEKDAY_TOKEN_RE = /^(本|这|下下|下)?(?:周|星期|礼拜)([一二三四五六日天1-7])$/;
 const FULL_DATE_SEP_RE = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/;
@@ -362,56 +368,120 @@ function parseSingleRecurrenceToken(tok: string): ParsedRecurrence | null {
   const weekdayChar = (raw: string): number => WEEKDAY_CHAR_MAP[raw] ?? null;
 
   if (RECUR_DAILY_RE.test(tok)) {
-    return { frequency: "daily", interval: 1, weekdays: [], monthDay: null };
+    return { frequency: "daily", interval: 1, weekdays: [], monthDay: null, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   const nDays = RECUR_EVERY_N_DAYS_RE.exec(tok);
   if (nDays) {
     const n = parseCnInteger(nDays[1]);
     if (n === null || n < 1 || n > 99) return null;
-    return { frequency: "daily", interval: n, weekdays: [], monthDay: null };
+    return { frequency: "daily", interval: n, weekdays: [], monthDay: null, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   if (RECUR_WEEKDAYS_RE.test(tok)) {
-    return { frequency: "weekdays", interval: 1, weekdays: [], monthDay: null };
+    return { frequency: "weekdays", interval: 1, weekdays: [], monthDay: null, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   const weeklyDay = RECUR_WEEKLY_DAY_RE.exec(tok);
   if (weeklyDay) {
     const dow = weekdayChar(weeklyDay[1]);
     if (!dow) return null;
-    return { frequency: "weekly", interval: 1, weekdays: [dow], monthDay: null };
+    return { frequency: "weekly", interval: 1, weekdays: [dow], monthDay: null, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   const nWeeks = RECUR_EVERY_N_WEEKS_RE.exec(tok);
   if (nWeeks) {
     const n = parseCnInteger(nWeeks[1]);
     if (n === null || n < 1 || n > 99) return null;
-    return { frequency: "weekly", interval: n, weekdays: [], monthDay: null };
+    return { frequency: "weekly", interval: n, weekdays: [], monthDay: null, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   const monthlyDay = RECUR_MONTHLY_DAY_RE.exec(tok);
   if (monthlyDay) {
     const day = parseCnInteger(monthlyDay[1]);
     if (day === null || day < 1 || day > 31) return null;
-    return { frequency: "monthly", interval: 1, weekdays: [], monthDay: day };
+    return { frequency: "monthly", interval: 1, weekdays: [], monthDay: day, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   const nMonths = RECUR_EVERY_N_MONTHS_RE.exec(tok);
   if (nMonths) {
     const n = parseCnInteger(nMonths[1]);
     if (n === null || n < 1 || n > 99) return null;
-    return { frequency: "monthly", interval: n, weekdays: [], monthDay: null };
+    return { frequency: "monthly", interval: n, weekdays: [], monthDay: null, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   const nYears = RECUR_EVERY_N_YEARS_RE.exec(tok);
   if (nYears) {
     const n = parseCnInteger(nYears[1]);
     if (n === null || n < 1 || n > 99) return null;
-    return { frequency: "yearly", interval: n, weekdays: [], monthDay: null };
+    return { frequency: "yearly", interval: n, weekdays: [], monthDay: null, startsOn: null, endsOn: null, subtasks: [] };
   }
 
   return null;
+}
+
+function lastDayOfMonthYmd(todayDate: string | undefined, defaultDate: string | undefined): string | null {
+  const ref = todayDate ?? defaultDate;
+  if (!ref) return null;
+  const y = Number(ref.slice(0, 4));
+  const m = Number(ref.slice(5, 7));
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return null;
+  const day = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return formatYmd(y, m, day);
+}
+
+function resolveEndDateInner(inner: string, todayDate?: string, defaultDate?: string): string | null {
+  if (inner === "月底" || inner === "月末") return lastDayOfMonthYmd(todayDate, defaultDate);
+  if (inner === "年底" || inner === "年末" || inner === "年终") {
+    const ref = todayDate ?? defaultDate;
+    return ref ? `${ref.slice(0, 4)}-12-31` : null;
+  }
+  const dateRes = parseSingleDateToken(inner, todayDate, defaultDate);
+  return dateRes.matched ? dateRes.targetDate : null;
+}
+
+/** Single-token end directive: 到月底 / 至2026-02-01 / 到1月15日 / 到下周五 … */
+function matchRecurringEndToken(tok: string, todayDate?: string, defaultDate?: string): string | null {
+  const m = /^(?:到|至)(.+)$/.exec(tok);
+  if (!m) return null;
+  return resolveEndDateInner(m[1], todayDate, defaultDate);
+}
+
+/** Bracket subtask template token: [过日程,过行动项] / ［a，b、c］ */
+function parseSubtaskTemplateToken(tok: string): string[] | null {
+  const m = /^(?:\[|［)(.+?)(?:\]|］)$/.exec(tok);
+  if (!m) return null;
+  const items = m[1]
+    .split(/[,，、]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return items.length > 0 ? items : null;
+}
+
+export function extractRecurringEndFromText(
+  text: string,
+  options?: QuickCaptureOptions,
+): { endsOn: string | null; endsOnToken: string | null; cleaned: string } {
+  const tokens = splitTokens(text);
+  for (let i = 0; i < tokens.length; i++) {
+    const direct = matchRecurringEndToken(tokens[i], options?.todayDate, options?.defaultDate);
+    if (direct) {
+      const kept = tokens.filter((_, j) => j !== i).join(" ");
+      return { endsOn: direct, endsOnToken: tokens[i], cleaned: normalizeWhitespace(kept) };
+    }
+    // Spaced form: `到 1月15日` — merge only when the next token is a plain date token.
+    if (tokens[i] === "到" || tokens[i] === "至") {
+      const next = tokens[i + 1];
+      if (next) {
+        const dateRes = parseSingleDateToken(next, options?.todayDate, options?.defaultDate);
+        if (dateRes.matched && dateRes.targetDate) {
+          const kept = tokens.filter((_, j) => j !== i && j !== i + 1).join(" ");
+          return { endsOn: dateRes.targetDate, endsOnToken: `${tokens[i]} ${next}`, cleaned: normalizeWhitespace(kept) };
+        }
+      }
+    }
+  }
+  return { endsOn: null, endsOnToken: null, cleaned: text };
 }
 
 function parseSinglePriorityToken(tok: string): { matched: true; priority: Priority } | { matched: false } {
@@ -587,6 +657,7 @@ function formatDurationToken(mins: number): string {
 export function getActiveQuickDirectives(
   rawText: string,
   tags: Tag[],
+  options?: QuickCaptureOptions,
 ): {
   datePrefix: string | null;
   timeToken: string | null;
@@ -597,6 +668,8 @@ export function getActiveQuickDirectives(
   tagId: string;
   recurrenceToken: string | null;
   recurrence: ParsedRecurrence | null;
+  endsOnToken: string | null;
+  endsOn: string | null;
 } {
   const raw = rawText.trim();
   const { datePrefix, cleaned: withoutDate } = extractDateFromText(raw);
@@ -644,6 +717,10 @@ export function getActiveQuickDirectives(
     }
   }
 
+  const endState = recurrence
+    ? extractRecurringEndFromText(withoutTag, options)
+    : { endsOn: null, endsOnToken: null };
+
   return {
     datePrefix,
     timeToken,
@@ -654,6 +731,8 @@ export function getActiveQuickDirectives(
     tagId,
     recurrenceToken,
     recurrence,
+    endsOnToken: endState.endsOnToken,
+    endsOn: endState.endsOn,
   };
 }
 
@@ -662,9 +741,25 @@ export function toggleQuickDirective(
   kind: QuickDirectiveKind,
   token: string,
   tags: Tag[],
+  options?: QuickCaptureOptions,
 ): string {
   const cleanToken = token.trim();
   const base = stripTrailingTrigger(rawText, kind === "priority" || kind === "flex" || kind === "tag").trim();
+
+  if (kind === "recurrenceEnd") {
+    // Strip any single-token 到/至 directive; clicking the active chip removes it.
+    const tokens = splitTokens(base);
+    let current: string | null = null;
+    const kept = tokens.filter((tok) => {
+      if (matchRecurringEndToken(tok, options?.todayDate, options?.defaultDate)) {
+        if (!current) current = tok;
+        return false;
+      }
+      return true;
+    });
+    if (current === cleanToken) return kept.join(" ");
+    return kept.length > 0 ? `${kept.join(" ")} ${cleanToken} ` : `${cleanToken} `;
+  }
 
   if (kind === "recurrence") {
     // A capture carries at most one recurrence directive; clicking the active
@@ -818,8 +913,29 @@ export function parseQuickCapture(
   options?: QuickCaptureOptions,
 ): ParsedQuickCapture {
   const raw = rawInput.trim();
+
+  // End-date directive (到月底 / 到 1月15日 …): strip BEFORE date-prefix extraction so a
+  // spaced `到 1月15日` is not consumed as the start date. Only for recurring captures.
+  let recurrencePrescan: ParsedRecurrence | null = null;
+  for (const tok of splitTokens(raw)) {
+    const maybe = parseSingleRecurrenceToken(tok);
+    if (maybe) {
+      recurrencePrescan = maybe;
+      break;
+    }
+  }
+  let workingRaw = raw;
+  let recurrenceEndsOn: string | null = null;
+  if (recurrencePrescan) {
+    const endRes = extractRecurringEndFromText(raw, options);
+    if (endRes.endsOn) {
+      recurrenceEndsOn = endRes.endsOn;
+      workingRaw = endRes.cleaned;
+    }
+  }
+
   const { datePrefix: explicitDatePrefix, targetDate: explicitTargetDate, cleaned: withoutDate } =
-    extractDateFromText(raw, options);
+    extractDateFromText(workingRaw, options);
   const { tagId, cleaned: withoutTag } = extractTagFromText(withoutDate, tags);
 
   const tokens = splitTokens(withoutTag);
@@ -837,6 +953,8 @@ export function parseQuickCapture(
     }
   }
   const isRecurring = recurrence !== null;
+  const endsOn = isRecurring ? recurrenceEndsOn : null;
+  const subtaskItems: string[] = [];
 
   let parsedTime: ParsedTimeToken | null = null;
   let parsedDurationMins: number | null = null;
@@ -846,6 +964,13 @@ export function parseQuickCapture(
 
   for (const tok of tokens) {
     if (isRecurring && tok === recurrenceToken) continue;
+    if (isRecurring) {
+      const subtasks = parseSubtaskTemplateToken(tok);
+      if (subtasks) {
+        subtaskItems.push(...subtasks);
+        continue;
+      }
+    }
     const maybeTime = parseSingleTimeToken(tok);
     if (maybeTime) {
       if (!parsedTime) parsedTime = maybeTime;
@@ -924,13 +1049,20 @@ export function parseQuickCapture(
     duration,
     priority,
     tagId,
-    datePrefix: isRecurring ? null : datePrefix,
-    targetDate: isRecurring ? null : targetDate,
+    datePrefix,
+    targetDate,
     hasExplicitTime: Boolean(parsedTime),
     hasExplicitDuration: parsedDurationMins !== null,
     isFlex,
     kind: isRecurring ? "recurring" : "task",
-    recurrence,
+    recurrence: recurrence
+      ? {
+          ...recurrence,
+          startsOn: explicitDatePrefix ? targetDate : (options?.todayDate ?? targetDate),
+          endsOn,
+          subtasks: subtaskItems,
+        }
+      : null,
   };
 }
 
